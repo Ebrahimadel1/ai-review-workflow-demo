@@ -1,0 +1,17 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {createReviewWorkflow,mockReplyProvider} from './review-engine.mjs';
+const seeds=[{id:'DEMO-1',rating:5,comment:'Synthetic positive feedback.'},{id:'DEMO-2',rating:2,comment:'Synthetic critical feedback.'}];
+const make=()=>createReviewWorkflow(seeds,mockReplyProvider);
+test('valid seed',()=>assert.equal(make().list().length,2));
+test('invalid rating rejected',()=>assert.throws(()=>createReviewWorkflow([{...seeds[0],rating:6}],mockReplyProvider)));
+test('duplicate ID rejected',()=>assert.throws(()=>createReviewWorkflow([seeds[0],seeds[0]],mockReplyProvider)));
+test('direct sync blocked',()=>assert.throws(()=>make().sync('DEMO-1')));
+test('approval without draft blocked',()=>assert.throws(()=>make().approve('DEMO-1','test')));
+test('mock draft generated',()=>assert.equal(make().generate('DEMO-1').status,'draft'));
+test('empty reply rejected',()=>{const w=make();w.generate('DEMO-1');assert.throws(()=>w.approve('DEMO-1',' '));});
+test('human approval saved',()=>{const w=make();w.generate('DEMO-1');assert.equal(w.approve('DEMO-1','Reviewed reply').status,'approved');});
+test('sync includes rating comment and reply',()=>{const w=make();w.generate('DEMO-1');w.approve('DEMO-1','Reviewed reply');assert.deepEqual(w.sync('DEMO-1'),{reviewId:'DEMO-1',rating:5,comment:seeds[0].comment,reply:'Reviewed reply'});});
+test('repeated sync is idempotent',()=>{const w=make();w.generate('DEMO-1');w.approve('DEMO-1','Reviewed');assert.deepEqual(w.sync('DEMO-1'),w.sync('DEMO-1'));assert.equal(w.rows().length,1);});
+test('synced review cannot be regenerated',()=>{const w=make();w.generate('DEMO-1');w.approve('DEMO-1','Reviewed');w.sync('DEMO-1');assert.throws(()=>w.generate('DEMO-1'));});
+test('unknown ID rejected',()=>assert.throws(()=>make().sync('unknown')));
